@@ -1,0 +1,9 @@
+{
+  "name": "veggie-shop",
+  "version": "1.0.0",
+  "description": "Online vegetable store: mobile OTP login, addresses, orders, payments, admin dashboard",
+  "main": "server.js",
+  "type": "module",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=22.13" }
+}
