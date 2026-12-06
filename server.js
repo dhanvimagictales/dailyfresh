@@ -26,14 +26,14 @@ const CFG = {
   pincodes: (E.SERVICE_PINCODES || '').split(',').map(s => s.trim()).filter(Boolean), // empty = no restriction
   cod: E.COD_ENABLED !== 'false',
 };
-// ---- delivery slots: hourly 7 AM–10 PM, 30 min lead time, plus ASAP (within 60 min) ----
+// ---- delivery slots: hourly 7 AM–10 PM, 30 min lead time, plus 'Within 30 minutes' and a custom-time request ----
 const TZ = E.SHOP_TZ || 'Asia/Kolkata', OPEN = 7, CLOSE = 22, LEAD = +(E.SLOT_LEAD_MIN ?? 30);
 const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 function availableSlots() {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
     .formatToParts(new Date()).map(x => [x.type, x.value]));
   const now = +p.hour * 60 + +p.minute, out = [];
-  if (now >= OPEN * 60 && now + 60 <= CLOSE * 60) out.push('ASAP (within 60 min)');
+  if (now >= OPEN * 60 && now + 30 <= CLOSE * 60) out.push('Within 30 minutes');
   for (const day of ['Today', 'Tomorrow'])
     for (let h = OPEN; h < CLOSE; h++)
       if (day === 'Tomorrow' || h * 60 >= now + LEAD) out.push(`${day} ${hr(h)} - ${hr(h + 1)}`);
@@ -167,8 +167,8 @@ route('POST', '/api/orders', 'user', ({ user, body }) => {
   const method = body.payment_method;
   if (method === 'cod' ? !CFG.cod : method !== 'upi') bad('Choose a payment method');
   if (method === 'upi' && !CFG.upiId) bad('Online payment is not available right now');
-  const slot = str(body.slot, 40);
-  if (!availableSlots().includes(slot)) bad('That delivery slot is no longer available. Please choose another');
+  const slot = str(body.slot, 80);
+  if (slot.startsWith('Custom: ') ? slot.length < 10 : !availableSlots().includes(slot)) bad('That delivery slot is no longer available. Please choose another');
   const addr = db.prepare('SELECT * FROM addresses WHERE id=? AND user_id=? AND deleted=0').get(body.address_id, user.id);
   if (!addr) bad('Select a delivery address');
   if (!serviceable(addr.pincode)) bad('This address is outside our delivery area');

@@ -77,7 +77,7 @@ async function checkout() {
   if (!await requireLogin()) return location.hash = '#/cart';
   if (!cartLines().length) return location.hash = '#/cart';
   const addrs = await api('/addresses');
-  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = cfg.upiId ? 'upi' : 'cod', slot = '';
+  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = cfg.upiId ? 'upi' : 'cod', slot = '', customSlot = '';
   const slots = await api('/slots'); slot = slots[0] || '';
   const draw = () => {
     app.innerHTML = `<h2>Checkout</h2><div class="two"><div>
@@ -88,7 +88,9 @@ async function checkout() {
       ${cfg.upiId ? `<label class="opt ${pay === 'upi' ? 'sel' : ''}"><input type="radio" name="pm" value="upi" ${pay === 'upi' ? 'checked' : ''}><span><b>UPI</b><br><span class="muted">Scan the QR code on the next screen and pay with any UPI app</span></span></label>` : ''}
       ${cfg.cod ? `<label class="opt ${pay === 'cod' ? 'sel' : ''}"><input type="radio" name="pm" value="cod" ${pay === 'cod' ? 'checked' : ''}><span><b>Cash on delivery</b><br><span class="muted">Pay when your order arrives</span></span></label>` : ''}
       ${!cfg.upiId && !cfg.cod ? '<p class="error">Payments are not available right now.</p>' : ''}
-      <h3>Delivery slot</h3><div class="chips wrap">${slots.map(t => `<button type="button" class="chip ${t === slot ? 'on' : ''}" data-slot="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <h3>Delivery slot</h3><div class="chips wrap">${slots.map(t => `<button type="button" class="chip ${t === slot ? 'on' : ''}" data-slot="${esc(t)}">${esc(t)}</button>`).join('')}
+        <button type="button" class="chip ${slot === 'custom' ? 'on' : ''}" data-slot="custom">✏️ Other time</button></div>
+      ${slot === 'custom' ? `<input id="cslot" maxlength="60" placeholder="e.g. Today 4:30 PM, or Tomorrow 6:15 AM" value="${esc(customSlot)}">` : ''}
       <label>Delivery note (optional)<input id="note" maxlength="300" placeholder="e.g. call before arriving"></label></div>
       <div class="card"><h3>Order summary</h3>${cartLines().map(l => `<div class="tot"><span>${esc(l.p.name)} × ${l.qty}${esc(l.p.unit)}</span><span>${rs(l.p.price * l.qty)}</span></div>`).join('')}
       ${summary(totals())}<button class="btn" id="place">Place order</button></div></div>`;
@@ -97,16 +99,18 @@ async function checkout() {
     app.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slot = b.dataset.slot; keep(); });
     $('#place').onclick = async e => {
       if (!selAddr) return toast('Add a delivery address first', true);
+      customSlot = $('#cslot')?.value.trim() ?? customSlot;
+      if (slot === 'custom' && !customSlot) return toast('Type the time you need', true);
       e.target.disabled = true;
       try {
-        const o = await api('/orders', 'POST', { address_id: selAddr, payment_method: pay, slot, note: $('#note').value,
+        const o = await api('/orders', 'POST', { address_id: selAddr, payment_method: pay, slot: slot === 'custom' ? 'Custom: ' + customSlot : slot, note: $('#note').value,
           items: cartLines().map(l => ({ product_id: l.p.id, qty: l.qty })) });
         for (const k in cart) delete cart[k]; saveCart(); products = await api('/products');
         location.hash = '#/order/' + o.id;
       } catch (err) { toast(err.message, true); e.target.disabled = false; }
     };
   };
-  const keep = () => { const n = $('#note')?.value; draw(); if (n) $('#note').value = n; };
+  const keep = () => { const n = $('#note')?.value; customSlot = $('#cslot')?.value ?? customSlot; draw(); if (n) $('#note').value = n; };
   draw();
 }
 
@@ -118,7 +122,7 @@ async function orderView(id) {
   app.innerHTML = `<div class="card"><h2>Order #${o.id}</h2>
     <p><span class="badge s-${o.status}">${STATUS[o.status]}</span> <span class="badge p-${o.payment_status}">${PAY[o.payment_status]}</span></p>
     <p class="muted">${esc(o.created_at)} UTC · ${o.payment_method === 'cod' ? 'Cash on delivery' : 'UPI'}</p>
-    ${o.slot ? `<p><b>Delivery slot:</b> ${esc(o.slot)}</p>` : ''}
+    ${o.slot ? `<p><b>Delivery slot:</b> ${esc(o.slot.replace(/^Custom: /, 'Requested time: '))}</p>` : ''}
     <p><b>Deliver to:</b> ${esc(o.address.name)}, ${esc(o.address.phone)}<br>${esc(o.address.line1)} ${esc(o.address.line2)}, ${esc(o.address.city)} ${esc(o.address.pincode)}</p>
     ${o.items.map(i => `<div class="tot"><span>${esc(i.name)} × ${i.qty}${esc(i.unit)}</span><span>${rs(i.price * i.qty)}</span></div>`).join('')}
     <div class="tot"><span>Delivery</span><span>${o.delivery_fee ? rs(o.delivery_fee) : 'FREE'}</span></div>
