@@ -24,9 +24,21 @@ const CFG = {
   deliveryFee: +(E.DELIVERY_FEE ?? 30), freeAbove: +(E.FREE_DELIVERY_ABOVE ?? 50),
   areaName: E.SERVICE_AREA_NAME || '',
   pincodes: (E.SERVICE_PINCODES || '').split(',').map(s => s.trim()).filter(Boolean), // empty = no restriction
-  slots: (E.DELIVERY_SLOTS || '7-9 AM,9-11 AM,5-7 PM,7-9 PM').split(',').map(s => s.trim()).filter(Boolean),
   cod: E.COD_ENABLED !== 'false',
 };
+// ---- delivery slots: hourly 7 AM–10 PM, 30 min lead time, plus ASAP (within 60 min) ----
+const TZ = E.SHOP_TZ || 'Asia/Kolkata', OPEN = 7, CLOSE = 22, LEAD = +(E.SLOT_LEAD_MIN ?? 30);
+const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+function availableSlots() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date()).map(x => [x.type, x.value]));
+  const now = +p.hour * 60 + +p.minute, out = [];
+  if (now >= OPEN * 60 && now + 60 <= CLOSE * 60) out.push('ASAP (within 60 min)');
+  for (const day of ['Today', 'Tomorrow'])
+    for (let h = OPEN; h < CLOSE; h++)
+      if (day === 'Tomorrow' || h * 60 >= now + LEAD) out.push(`${day} ${hr(h)} - ${hr(h + 1)}`);
+  return out;
+}
 const serviceable = pin => !CFG.pincodes.length || CFG.pincodes.includes(pin);
 if (!E.SECRET) console.warn('WARNING: SECRET not set; using insecure dev secret.');
 
@@ -101,6 +113,7 @@ route('POST', '/api/auth/verify', null, ({ body }) => {
 });
 
 route('GET', '/api/config', null, () => CFG);
+route('GET', '/api/slots', null, () => availableSlots());
 route('GET', '/api/me', 'user', ({ user }) => user);
 route('PUT', '/api/me', 'user', ({ user, body }) => {
   db.prepare('UPDATE users SET name=? WHERE id=?').run(str(body.name, 60), user.id);
@@ -154,8 +167,8 @@ route('POST', '/api/orders', 'user', ({ user, body }) => {
   const method = body.payment_method;
   if (method === 'cod' ? !CFG.cod : method !== 'upi') bad('Choose a payment method');
   if (method === 'upi' && !CFG.upiId) bad('Online payment is not available right now');
-  const slot = str(body.slot, 30);
-  if (!CFG.slots.includes(slot)) bad('Choose a delivery slot');
+  const slot = str(body.slot, 40);
+  if (!availableSlots().includes(slot)) bad('That delivery slot is no longer available. Please choose another');
   const addr = db.prepare('SELECT * FROM addresses WHERE id=? AND user_id=? AND deleted=0').get(body.address_id, user.id);
   if (!addr) bad('Select a delivery address');
   if (!serviceable(addr.pincode)) bad('This address is outside our delivery area');

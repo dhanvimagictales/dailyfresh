@@ -46,3 +46,4 @@ header .in{overflow-x:auto;white-space:nowrap;scrollbar-width:none}header .in::-
   .card.row{flex-wrap:wrap}
   table{font-size:13px}
 }
+.chips.wrap{flex-wrap:wrap;overflow:visible}

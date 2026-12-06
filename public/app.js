@@ -77,7 +77,8 @@ async function checkout() {
   if (!await requireLogin()) return location.hash = '#/cart';
   if (!cartLines().length) return location.hash = '#/cart';
   const addrs = await api('/addresses');
-  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = cfg.upiId ? 'upi' : 'cod', slot = cfg.slots[0];
+  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = cfg.upiId ? 'upi' : 'cod', slot = '';
+  const slots = await api('/slots'); slot = slots[0] || '';
   const draw = () => {
     app.innerHTML = `<h2>Checkout</h2><div class="two"><div>
       <h3>Delivery address</h3>${addrs.map(a => `<label class="opt ${a.id === selAddr ? 'sel' : ''}"><input type="radio" name="ad" value="${a.id}" ${a.id === selAddr ? 'checked' : ''}>
@@ -87,7 +88,7 @@ async function checkout() {
       ${cfg.upiId ? `<label class="opt ${pay === 'upi' ? 'sel' : ''}"><input type="radio" name="pm" value="upi" ${pay === 'upi' ? 'checked' : ''}><span><b>UPI</b><br><span class="muted">Scan the QR code on the next screen and pay with any UPI app</span></span></label>` : ''}
       ${cfg.cod ? `<label class="opt ${pay === 'cod' ? 'sel' : ''}"><input type="radio" name="pm" value="cod" ${pay === 'cod' ? 'checked' : ''}><span><b>Cash on delivery</b><br><span class="muted">Pay when your order arrives</span></span></label>` : ''}
       ${!cfg.upiId && !cfg.cod ? '<p class="error">Payments are not available right now.</p>' : ''}
-      <h3>Delivery slot</h3><div class="chips">${cfg.slots.map(t => `<button type="button" class="chip ${t === slot ? 'on' : ''}" data-slot="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <h3>Delivery slot</h3><div class="chips wrap">${slots.map(t => `<button type="button" class="chip ${t === slot ? 'on' : ''}" data-slot="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <label>Delivery note (optional)<input id="note" maxlength="300" placeholder="e.g. call before arriving"></label></div>
       <div class="card"><h3>Order summary</h3>${cartLines().map(l => `<div class="tot"><span>${esc(l.p.name)} × ${l.qty}${esc(l.p.unit)}</span><span>${rs(l.p.price * l.qty)}</span></div>`).join('')}
       ${summary(totals())}<button class="btn" id="place">Place order</button></div></div>`;
