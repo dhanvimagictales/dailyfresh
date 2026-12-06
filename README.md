@@ -3,9 +3,12 @@
 One project = customer website + admin dashboard. **No npm packages, no paid software.**
 
 ## Features
-**Customer** (`/`): mobile-number OTP login · browse/search/filter vegetables · cart · address book (add/edit/delete/default) · checkout with **UPI** (QR code) · order history, order tracking, cancel before confirmation.
+**Customer** (`/`): mobile-number OTP login · browse/search/filter vegetables, fruits, chicken & mutton (sold by 250 g steps) · cart · address book (add/edit/delete/default) · delivery-slot picker · checkout with **UPI** (QR code) or **cash on delivery** · order history, order tracking, cancel before confirmation.
 
 **Admin** (`/admin`): dashboard (orders today, revenue, outstanding payments, low stock) · manage order status · verify/mark payments · add/edit products & stock · customer list.
+
+**Hyperlocal:** set `SERVICE_PINCODES` / `SERVICE_AREA_NAME` in `.env` – addresses outside your area are rejected.
+**Mobile / app:** fully responsive with a bottom tab bar on phones, and installable as a PWA ("Add to Home Screen") – the first step toward a store app.
 
 ## Free software needed
 Only **Node.js 22.13 or newer** (free): https://nodejs.org  (SQLite is built into Node, so no database install).

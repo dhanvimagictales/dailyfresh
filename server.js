@@ -22,7 +22,12 @@ const DEV_OTP = E.DEV_OTP !== 'false';
 const CFG = {
   shopName: E.SHOP_NAME || 'Daily Fresh', upiId: E.UPI_ID || '', upiName: E.UPI_NAME || E.SHOP_NAME || 'Daily Fresh',
   deliveryFee: +(E.DELIVERY_FEE ?? 30), freeAbove: +(E.FREE_DELIVERY_ABOVE ?? 50),
+  areaName: E.SERVICE_AREA_NAME || '',
+  pincodes: (E.SERVICE_PINCODES || '').split(',').map(s => s.trim()).filter(Boolean), // empty = no restriction
+  slots: (E.DELIVERY_SLOTS || '7-9 AM,9-11 AM,5-7 PM,7-9 PM').split(',').map(s => s.trim()).filter(Boolean),
+  cod: E.COD_ENABLED !== 'false',
 };
+const serviceable = pin => !CFG.pincodes.length || CFG.pincodes.includes(pin);
 if (!E.SECRET) console.warn('WARNING: SECRET not set; using insecure dev secret.');
 
 // ---- helpers ----
@@ -112,6 +117,7 @@ const addrFields = b => {
   if (!a.label || !a.name || !a.line1 || !a.city) bad('Label, name, address line 1 and city are required');
   if (!validMobile(a.phone)) bad('Enter a valid 10-digit phone for delivery');
   if (!/^\d{6}$/.test(a.pincode)) bad('Enter a valid 6-digit pincode');
+  if (!serviceable(a.pincode)) bad(`Sorry, we only deliver to ${CFG.areaName || 'pincodes ' + CFG.pincodes.join(', ')} right now`);
   return a;
 };
 route('GET', '/api/addresses', 'user', ({ user }) =>
@@ -146,10 +152,13 @@ const withItems = o => o && { ...o, address: JSON.parse(o.address_json || '{}'),
 
 route('POST', '/api/orders', 'user', ({ user, body }) => {
   const method = body.payment_method;
-  if (method !== 'upi') bad('Choose a payment method');
-  if (!CFG.upiId) bad('Online payment is not available right now');
+  if (method === 'cod' ? !CFG.cod : method !== 'upi') bad('Choose a payment method');
+  if (method === 'upi' && !CFG.upiId) bad('Online payment is not available right now');
+  const slot = str(body.slot, 30);
+  if (!CFG.slots.includes(slot)) bad('Choose a delivery slot');
   const addr = db.prepare('SELECT * FROM addresses WHERE id=? AND user_id=? AND deleted=0').get(body.address_id, user.id);
   if (!addr) bad('Select a delivery address');
+  if (!serviceable(addr.pincode)) bad('This address is outside our delivery area');
   const lines = Array.isArray(body.items) ? body.items : [];
   if (!lines.length || lines.length > 50) bad('Cart is empty');
 
@@ -168,8 +177,8 @@ route('POST', '/api/orders', 'user', ({ user, body }) => {
     const fee = subtotal >= CFG.freeAbove ? 0 : CFG.deliveryFee;
     const total = subtotal + fee;
     const { id, mobile, ...rest } = addr;
-    const r = db.prepare('INSERT INTO orders(user_id,address_json,subtotal,delivery_fee,total,payment_method,note) VALUES(?,?,?,?,?,?,?)')
-      .run(user.id, JSON.stringify(rest), subtotal, fee, total, method, str(body.note, 300));
+    const r = db.prepare('INSERT INTO orders(user_id,address_json,subtotal,delivery_fee,total,payment_method,note,slot) VALUES(?,?,?,?,?,?,?,?)')
+      .run(user.id, JSON.stringify(rest), subtotal, fee, total, method, str(body.note, 300), slot);
     const oid = r.lastInsertRowid;
     for (const [p, qty] of rows) {
       db.prepare('INSERT INTO order_items(order_id,product_id,name,price,qty,unit) VALUES(?,?,?,?,?,?)').run(oid, p.id, p.name, p.price, qty, p.unit);
@@ -246,20 +255,20 @@ route('PUT', '/api/admin/orders/:id/payment', 'admin', ({ params, body }) => {
 route('GET', '/api/admin/products', 'admin', () => db.prepare('SELECT * FROM products ORDER BY category,name').all());
 const prodFields = b => {
   const p = { name: str(b.name, 80), category: str(b.category, 40) || 'Vegetables', price: Number(b.price),
-    unit: str(b.unit, 15) || 'kg', stock: Number(b.stock), emoji: str(b.emoji, 8) || '🥬', active: b.active === false || b.active === 0 ? 0 : 1 };
+    unit: str(b.unit, 15) || 'kg', stock: Number(b.stock), step: Number(b.step) > 0 ? Number(b.step) : null, emoji: str(b.emoji, 8) || '🥬', active: b.active === false || b.active === 0 ? 0 : 1 };
   if (!p.name || !(p.price >= 0) || !(p.stock >= 0)) bad('Name, price and stock are required');
   return p;
 };
 route('POST', '/api/admin/products', 'admin', ({ body }) => {
   const p = prodFields(body);
-  db.prepare('INSERT INTO products(name,category,price,unit,stock,emoji,active) VALUES(?,?,?,?,?,?,?)')
-    .run(p.name, p.category, p.price, p.unit, p.stock, p.emoji, p.active);
+  db.prepare('INSERT INTO products(name,category,price,unit,stock,emoji,active,step) VALUES(?,?,?,?,?,?,?,?)')
+    .run(p.name, p.category, p.price, p.unit, p.stock, p.emoji, p.active, p.step);
   return { ok: true };
 });
 route('PUT', '/api/admin/products/:id', 'admin', ({ params, body }) => {
   const p = prodFields(body);
-  db.prepare('UPDATE products SET name=?,category=?,price=?,unit=?,stock=?,emoji=?,active=? WHERE id=?')
-    .run(p.name, p.category, p.price, p.unit, p.stock, p.emoji, p.active, params.id);
+  db.prepare('UPDATE products SET name=?,category=?,price=?,unit=?,stock=?,emoji=?,active=?,step=? WHERE id=?')
+    .run(p.name, p.category, p.price, p.unit, p.stock, p.emoji, p.active, p.step, params.id);
   return { ok: true };
 });
 route('GET', '/api/admin/customers', 'admin', () => db.prepare(
@@ -267,7 +276,7 @@ route('GET', '/api/admin/customers', 'admin', () => db.prepare(
    FROM users u LEFT JOIN orders o ON o.user_id=u.id WHERE u.role='customer' GROUP BY u.id ORDER BY u.id DESC`).all());
 
 // ---- server ----
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png', '.json': 'application/manifest+json' };
 const PUB = path.join(__dir, 'public');
 
 http.createServer(async (req, res) => {

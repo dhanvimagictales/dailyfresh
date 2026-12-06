@@ -6,7 +6,8 @@ const app = $('#app');
 const saveCart = () => { localStorage.setItem('cart', JSON.stringify(cart)); $('#cc').textContent = Object.keys(cart).length; };
 const STATUS = { placed: 'Placed', confirmed: 'Confirmed', out_for_delivery: 'Out for delivery', delivered: 'Delivered', cancelled: 'Cancelled' };
 const PAY = { pending: 'Payment pending', submitted: 'Payment under verification', paid: 'Paid', failed: 'Payment failed', refunded: 'Refunded' };
-const step = p => p.unit === 'kg' ? 0.5 : 1;
+const step = p => p.step || (p.unit === 'kg' ? 0.5 : 1);
+const CATICON = { All: '🛍️', Vegetables: '🥦', Leafy: '🥬', Fruits: '🍎', Chicken: '🍗', Mutton: '🥩' };
 
 async function requireLogin() {
   if (user) return user;
@@ -25,8 +26,8 @@ $('#auth').onclick = async () => {
 function home() {
   const cats = ['All', ...new Set(products.map(p => p.category))];
   const list = products.filter(p => (cat === 'All' || p.category === cat) && p.name.toLowerCase().includes(search.toLowerCase()));
-  app.innerHTML = `<input id="q" placeholder="Search vegetables…" value="${esc(search)}">
-    <div class="chips">${cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+  app.innerHTML = `${cfg.areaName ? `<p class="muted area">📍 Delivering in ${esc(cfg.areaName)}</p>` : ''}<input id="q" placeholder="Search vegetables, fruits, chicken, mutton…" value="${esc(search)}">
+    <div class="chips">${cats.map(c => `<button class="chip ${c === cat ? 'on' : ''}" data-c="${esc(c)}">${CATICON[c] || '🛒'} ${esc(c)}</button>`).join('')}</div>
     <div class="grid">${list.map(p => `<div class="card prod"><div class="em">${esc(p.emoji)}</div><b>${esc(p.name)}</b>
       <span class="price">${rs(p.price)}</span><span class="muted"> / ${esc(p.unit)}</span>
       ${p.stock <= 0 ? '<p class="error">Out of stock</p>' : cart[p.id]
@@ -76,25 +77,28 @@ async function checkout() {
   if (!await requireLogin()) return location.hash = '#/cart';
   if (!cartLines().length) return location.hash = '#/cart';
   const addrs = await api('/addresses');
-  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = 'upi';
+  let selAddr = (addrs.find(a => a.is_default) || addrs[0])?.id, pay = cfg.upiId ? 'upi' : 'cod', slot = cfg.slots[0];
   const draw = () => {
     app.innerHTML = `<h2>Checkout</h2><div class="two"><div>
       <h3>Delivery address</h3>${addrs.map(a => `<label class="opt ${a.id === selAddr ? 'sel' : ''}"><input type="radio" name="ad" value="${a.id}" ${a.id === selAddr ? 'checked' : ''}>
         <span><b>${esc(a.label)}</b> — ${esc(a.name)}, ${esc(a.phone)}<br>${esc(a.line1)} ${esc(a.line2)}, ${esc(a.city)} ${esc(a.pincode)}</span></label>`).join('')}
       <a href="#/addresses">+ Add / manage addresses</a>
       <h3>Payment</h3>
-      ${cfg.upiId ? `<label class="opt sel"><input type="radio" name="pm" value="upi" checked><span><b>UPI</b><br><span class="muted">Scan the QR code on the next screen and pay with any UPI app</span></span></label>`
-        : '<p class="error">Online payment is not available right now.</p>'}
+      ${cfg.upiId ? `<label class="opt ${pay === 'upi' ? 'sel' : ''}"><input type="radio" name="pm" value="upi" ${pay === 'upi' ? 'checked' : ''}><span><b>UPI</b><br><span class="muted">Scan the QR code on the next screen and pay with any UPI app</span></span></label>` : ''}
+      ${cfg.cod ? `<label class="opt ${pay === 'cod' ? 'sel' : ''}"><input type="radio" name="pm" value="cod" ${pay === 'cod' ? 'checked' : ''}><span><b>Cash on delivery</b><br><span class="muted">Pay when your order arrives</span></span></label>` : ''}
+      ${!cfg.upiId && !cfg.cod ? '<p class="error">Payments are not available right now.</p>' : ''}
+      <h3>Delivery slot</h3><div class="chips">${cfg.slots.map(t => `<button type="button" class="chip ${t === slot ? 'on' : ''}" data-slot="${esc(t)}">${esc(t)}</button>`).join('')}</div>
       <label>Delivery note (optional)<input id="note" maxlength="300" placeholder="e.g. call before arriving"></label></div>
       <div class="card"><h3>Order summary</h3>${cartLines().map(l => `<div class="tot"><span>${esc(l.p.name)} × ${l.qty}${esc(l.p.unit)}</span><span>${rs(l.p.price * l.qty)}</span></div>`).join('')}
       ${summary(totals())}<button class="btn" id="place">Place order</button></div></div>`;
     app.querySelectorAll('[name=ad]').forEach(r => r.onchange = () => { selAddr = +r.value; keep(); });
     app.querySelectorAll('[name=pm]').forEach(r => r.onchange = () => { pay = r.value; keep(); });
+    app.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { slot = b.dataset.slot; keep(); });
     $('#place').onclick = async e => {
       if (!selAddr) return toast('Add a delivery address first', true);
       e.target.disabled = true;
       try {
-        const o = await api('/orders', 'POST', { address_id: selAddr, payment_method: pay, note: $('#note').value,
+        const o = await api('/orders', 'POST', { address_id: selAddr, payment_method: pay, slot, note: $('#note').value,
           items: cartLines().map(l => ({ product_id: l.p.id, qty: l.qty })) });
         for (const k in cart) delete cart[k]; saveCart(); products = await api('/products');
         location.hash = '#/order/' + o.id;
@@ -113,6 +117,7 @@ async function orderView(id) {
   app.innerHTML = `<div class="card"><h2>Order #${o.id}</h2>
     <p><span class="badge s-${o.status}">${STATUS[o.status]}</span> <span class="badge p-${o.payment_status}">${PAY[o.payment_status]}</span></p>
     <p class="muted">${esc(o.created_at)} UTC · ${o.payment_method === 'cod' ? 'Cash on delivery' : 'UPI'}</p>
+    ${o.slot ? `<p><b>Delivery slot:</b> ${esc(o.slot)}</p>` : ''}
     <p><b>Deliver to:</b> ${esc(o.address.name)}, ${esc(o.address.phone)}<br>${esc(o.address.line1)} ${esc(o.address.line2)}, ${esc(o.address.city)} ${esc(o.address.pincode)}</p>
     ${o.items.map(i => `<div class="tot"><span>${esc(i.name)} × ${i.qty}${esc(i.unit)}</span><span>${rs(i.price * i.qty)}</span></div>`).join('')}
     <div class="tot"><span>Delivery</span><span>${o.delivery_fee ? rs(o.delivery_fee) : 'FREE'}</span></div>
@@ -183,7 +188,7 @@ async function addresses() {
 
 async function route() {
   const h = location.hash.slice(1) || '/';
-  document.querySelectorAll('header a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + h));
+  document.querySelectorAll('header a,#bnav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + h));
   try {
     if (h === '/') home(); else if (h === '/cart') cartView(); else if (h === '/checkout') await checkout();
     else if (h === '/orders') await orders(); else if (h === '/addresses') await addresses();

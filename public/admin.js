@@ -34,7 +34,7 @@ async function orders(payments) {
       <select id="flt" style="width:auto">${opts(fopts, filter)}</select></div>
       <div class="tbl"><table><tr><th>#</th><th>Customer / Address</th><th>Items</th><th>Total</th><th>Payment</th><th>Order status</th></tr>
       ${f.map(o => `<tr><td><b>${o.id}</b><br><span class="muted">${esc(o.created_at)}</span></td>
-        <td>${esc(o.customer || '')} ${esc(o.mobile)}<br><span class="muted">${addr(o.address)}</span>${o.note ? `<br><i>“${esc(o.note)}”</i>` : ''}</td>
+        <td>${esc(o.customer || '')} ${esc(o.mobile)}<br><span class="muted">${addr(o.address)}</span>${o.slot ? `<br><b>Slot: ${esc(o.slot)}</b>` : ''}${o.note ? `<br><i>“${esc(o.note)}”</i>` : ''}</td>
         <td>${o.items.map(i => `${esc(i.name)} ${i.qty}${esc(i.unit)}`).join('<br>')}</td><td><b>${rs(o.total)}</b></td>
         <td>${o.payment_method.toUpperCase()}<br>${o.payment_ref ? `<span class="muted">Ref: ${esc(o.payment_ref)}</span><br>` : ''}
           <select data-p="${o.id}">${opts(PS, o.payment_status)}</select>
@@ -56,14 +56,14 @@ async function products() {
   const list = await api('/admin/products');
   const row = p => `<tr data-id="${p.id || ''}"><td><input class="e" value="${esc(p.emoji || '🥬')}" style="width:56px"></td>
     <td><input class="n" value="${esc(p.name || '')}" placeholder="Name"></td><td><input class="c" value="${esc(p.category || 'Vegetables')}"></td>
-    <td><input class="pr" type="number" min="0" step="0.5" value="${p.price ?? ''}" style="width:80px"></td><td><input class="u" value="${esc(p.unit || 'kg')}" style="width:70px"></td>
+    <td><input class="pr" type="number" min="0" step="0.5" value="${p.price ?? ''}" style="width:80px"></td><td><input class="st" type="number" min="0" step="0.05" value="${p.step ?? ''}" placeholder="auto" style="width:70px"></td><td><input class="u" value="${esc(p.unit || 'kg')}" style="width:70px"></td>
     <td><input class="s" type="number" min="0" step="0.5" value="${p.stock ?? ''}" style="width:80px"></td>
     <td><input class="a" type="checkbox" ${p.active !== 0 ? 'checked' : ''} style="width:auto"></td><td><button class="btn sm">${p.id ? 'Save' : 'Add'}</button></td></tr>`;
-  app.innerHTML = `<h2>Products</h2><div class="tbl"><table><tr><th>Icon</th><th>Name</th><th>Category</th><th>Price ₹</th><th>Unit</th><th>Stock</th><th>Active</th><th></th></tr>
+  app.innerHTML = `<h2>Products</h2><div class="tbl"><table><tr><th>Icon</th><th>Name</th><th>Category</th><th>Price ₹</th><th>Step</th><th>Unit</th><th>Stock</th><th>Active</th><th></th></tr>
     ${row({})}${list.map(row).join('')}</table></div>`;
   app.querySelectorAll('tr[data-id]').forEach(tr => tr.querySelector('button').onclick = async () => {
     const g = c => tr.querySelector(c), id = tr.dataset.id;
-    const body = { emoji: g('.e').value, name: g('.n').value, category: g('.c').value, price: g('.pr').value, unit: g('.u').value, stock: g('.s').value, active: g('.a').checked };
+    const body = { emoji: g('.e').value, name: g('.n').value, category: g('.c').value, price: g('.pr').value, unit: g('.u').value, step: g('.st').value, stock: g('.s').value, active: g('.a').checked };
     try { id ? await api('/admin/products/' + id, 'PUT', body) : await api('/admin/products', 'POST', body); toast('Saved'); products(); }
     catch (e) { toast(e.message, true); }
   });

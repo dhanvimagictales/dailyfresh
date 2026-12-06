@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Daily Fresh</title><link rel="stylesheet" href="/style.css"></head><body>
+<title>Daily Fresh</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#2e7d32"><link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"></head><body>
 <header><div class="in"><h1 id="shop">🥬 Daily Fresh</h1>
 <a href="#/" id="n-home">Shop</a><a href="#/orders" id="n-orders">Orders</a><a href="#/addresses" id="n-addr">Addresses</a>
 <a href="#/cart" id="n-cart">🛒<span class="cartbadge" id="cc">0</span></a><button id="auth">Login</button></div></header>
-<main id="app"></main><script src="/qrcode.js"></script><script type="module" src="/app.js"></script></body></html>
+<main id="app"></main>
+<nav id="bnav"><a href="#/"><span>🛍️</span>Shop</a><a href="#/cart"><span>🛒</span>Cart</a><a href="#/orders"><span>📦</span>Orders</a><a href="#/addresses"><span>📍</span>Addresses</a></nav><script src="/qrcode.js"></script><script type="module" src="/app.js"></script><script>if("serviceWorker"in navigator)navigator.serviceWorker.register("/sw.js")</script></body></html>

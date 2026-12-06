@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS order_items(
   product_id INTEGER, name TEXT, price REAL, qty REAL, unit TEXT);
 `);
 
+// lightweight migrations for databases created by the first version
+for (const sql of ['ALTER TABLE products ADD COLUMN step REAL', "ALTER TABLE orders ADD COLUMN slot TEXT DEFAULT ''"])
+  try { db.exec(sql); } catch {}
+
 if (db.prepare('SELECT COUNT(*) c FROM products').get().c === 0) {
   const ins = db.prepare('INSERT INTO products(name,category,price,unit,stock,emoji) VALUES(?,?,?,?,?,?)');
   const seed = [
@@ -43,3 +47,18 @@ if (db.prepare('SELECT COUNT(*) c FROM products').get().c === 0) {
   ];
   for (const s of seed) ins.run(...s);
 }
+
+// meat range (added once; admin can edit/remove afterwards)
+if (!db.prepare("SELECT 1 FROM products WHERE category IN ('Chicken','Mutton')").get()) {
+  const ins = db.prepare('INSERT INTO products(name,category,price,unit,stock,emoji,step) VALUES(?,?,?,?,?,?,?)');
+  for (const m of [
+    ['Chicken Curry Cut (skinless)','Chicken',240,'kg',30,'🍗',0.25], ['Chicken Boneless','Chicken',340,'kg',20,'🍗',0.25],
+    ['Chicken Legs','Chicken',260,'kg',15,'🍗',0.25], ['Chicken Wings','Chicken',200,'kg',15,'🍗',0.25],
+    ['Mutton Curry Cut (with bone)','Mutton',820,'kg',20,'🥩',0.25], ['Mutton Boneless','Mutton',980,'kg',10,'🥩',0.25],
+    ['Mutton Keema','Mutton',900,'kg',10,'🥩',0.25],
+  ]) ins.run(...m);
+  const f = db.prepare('INSERT INTO products(name,category,price,unit,stock,emoji) VALUES(?,?,?,?,?,?)');
+  for (const x of [['Orange','Fruits',80,'kg',40,'🍊'],['Grapes','Fruits',90,'kg',25,'🍇'],['Mango','Fruits',120,'kg',30,'🥭'],['Papaya','Fruits',45,'kg',25,'🍈']])
+    if (!db.prepare('SELECT 1 FROM products WHERE name=?').get(x[0])) f.run(...x);
+}
+
